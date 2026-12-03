@@ -1,0 +1,22 @@
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Personal backups exported from the app
+daybook-backup-*.json
+thrive-backup-*.json
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Firebase CLI
+.firebase/
+firebase-debug.log
+firestore-debug.log
+node_modules/
