@@ -13,4 +13,10 @@
 //   messagingSenderId: "1234567890",
 //   appId: "1:1234567890:web:abc123"
 // };
-window.THRIVE_FIREBASE = null;
+window.THRIVE_FIREBASE = { apiKey: "AIzaSyCDk4jOhf1wh_kI6u-0F9-mb3GL5fSt1II",
+  authDomain: "thrive-d15b7.firebaseapp.com",
+  projectId: "thrive-d15b7",
+  storageBucket: "thrive-d15b7.firebasestorage.app",
+  messagingSenderId: "112464350301",
+  appId: "1:112464350301:web:0df74c61c2c61efd1c91b4",
+  measurementId: "G-671EGTYNLP"};
