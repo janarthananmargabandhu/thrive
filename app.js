@@ -113,7 +113,7 @@ const hasData = () => S.tasks.length > 0 || Object.keys(S.days).length > 0 || !!
 
 /* ---------- persistence ---------- */
 const store = { error: "" };
-let syncHook = null; let applyingRemote = false; // cloud sync (js/sync.js) plugs in here when Firebase is set up
+let syncHook = null; let applyingRemote = false; // cloud sync (sync.js) plugs in here when Firebase is set up
 function saveLocal() {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(S)); if (store.error) { store.error = ""; renderSaveLine(); }
@@ -627,7 +627,7 @@ function notifBlock() {
     <button type="button" class="btn ${on ? "" : "primary"}" data-act="notify">${on ? "Turn off" : "Turn on"}</button></div>`;
 }
 function syncBlock() {
-  const s = window.ThriveSync; if (!s) return ""; // only shown once js/firebase-config.js is filled in
+  const s = window.ThriveSync; if (!s) return ""; // only shown once firebase-config.js is filled in
   const when = (ts) => ts ? new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "not yet";
   let body;
   if (!s.ready) body = `<p class="small muted" style="margin:0">Connecting…</p>`;
@@ -747,7 +747,7 @@ function renderBanners() {
 }
 async function sendNotification(title, body, tag) {
   if (!S.profile.notify || notifSupport() !== "granted") return;
-  const opts = { body, tag, icon: "icons/icon-192.png", badge: "icons/icon-192.png" };
+  const opts = { body, tag, icon: "icon-192.png", badge: "icon-192.png" };
   try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.showNotification(title, opts); else new Notification(title, opts); } catch {}
 }
 function notifyReminders() {
@@ -1281,7 +1281,7 @@ const bg = (() => {
   };
 })();
 
-/* bridge for js/sync.js (Firebase cloud sync). Unused when Firebase isn't set up. */
+/* bridge for sync.js (Firebase cloud sync). Unused when Firebase isn't set up. */
 window.ThriveApp = {
   snapshot: () => ({ data: JSON.stringify(S), updatedAt: Number(lsGet("thrive-updated") || 0) }),
   hasData: () => hasData(),

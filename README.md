@@ -72,7 +72,7 @@ Cloud sync lets you sign in with Google and keep the same data on your phone and
 
 1. Go to https://console.firebase.google.com, click **Create a project**, name it (for example `thrive`), and finish the wizard. You can turn off Google Analytics.
 2. **Add a web app:** on the project home, click the **</>** (Web) icon, give it a nickname, and click **Register app**. Don't tick Firebase Hosting. Firebase shows a `firebaseConfig` object. Copy the values inside it.
-3. **Paste the config:** open `js/firebase-config.js` and replace `window.THRIVE_FIREBASE = null;` with:
+3. **Paste the config:** open `firebase-config.js` and replace `window.THRIVE_FIREBASE = null;` with:
 
    ```js
    window.THRIVE_FIREBASE = {
@@ -146,15 +146,15 @@ Every time you change something later:
 ```
 thrive/
 ├── index.html             page shell
-├── css/styles.css         all styles, light and dark themes
-├── js/app.js              the whole app: state, views, task parser, habits, journal, reminders, backup
-├── js/firebase-config.js  your Firebase config for cloud sync (null = off)
-├── js/sync.js             optional cloud sync with Firebase
+├── styles.css         all styles, light and dark themes
+├── app.js              the whole app: state, views, task parser, habits, journal, reminders, backup
+├── firebase-config.js  your Firebase config for cloud sync (null = off)
+├── sync.js             optional cloud sync with Firebase
 ├── sw.js                  service worker for offline use
 ├── firebase.json          Firebase Hosting + Firestore settings (see DEPLOY.md)
 ├── firestore.rules        database rules: each person sees only their own data
 ├── manifest.webmanifest   lets the app be installed on a phone
-└── icons/                 app icons (SVG and PNG)
+└── icon.svg, icon-192.png, icon-512.png   app icons
 ```
 
 ## Ideas for later

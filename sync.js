@@ -1,5 +1,5 @@
 // Thrive cloud sync with Firebase (Google sign-in + Firestore).
-// Does nothing until js/firebase-config.js has your Firebase config.
+// Does nothing until firebase-config.js has your Firebase config.
 //
 // How it works: your whole Thrive data is stored as one document, users/{your uid}.
 // Every change on a device is saved locally first, then uploaded 1.5 s later.

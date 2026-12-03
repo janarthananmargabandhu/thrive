@@ -50,7 +50,7 @@ Do the parts in order. Every command runs in **PowerShell, inside this folder**.
    Note the **Project ID** it shows, for example `thrive-1a2b3`. You'll need it below.
 2. **Add a web app:** on the project home, click the **</>** (Web) icon, give it a nickname such as `Thrive web`, and click **Register app**. You can tick "Also set up Firebase Hosting".
    Firebase shows a `firebaseConfig = { ... }` block. Keep this page open.
-3. **Paste the config into the app:** open `js/firebase-config.js` in Notepad. Replace the line `window.THRIVE_FIREBASE = null;` with your values:
+3. **Paste the config into the app:** open `firebase-config.js` in Notepad. Replace the line `window.THRIVE_FIREBASE = null;` with your values:
 
    ```js
    window.THRIVE_FIREBASE = {
@@ -129,7 +129,7 @@ This uses Git commands, so every folder uploads correctly.
    ```
 
    A browser window opens the first time to sign in to GitHub.
-5. Check on GitHub that you can see `css/`, `js/`, `icons/` and `index.html`.
+5. Check on GitHub that you can see `index.html`, `app.js`, `styles.css` and the icons. Every file sits at the top level, with no folders.
 
 GitHub Pages is optional now that Firebase hosts the app. If you keep it on, it serves the same app at `https://<your-username>.github.io/thrive/`.
 
@@ -167,5 +167,5 @@ Installed copies pick up the new version the next time they're opened. Close and
 | The page is stuck on "Loading your day…" | Some files are missing. Run `firebase deploy` again from this folder, then reload with **Ctrl + Shift + R**. |
 | "Sign-in failed: auth/unauthorized-domain" | Add the site's domain under **Authentication → Settings → Authorized domains**. |
 | "Sync failed: permission-denied" | The rules didn't deploy. Run `firebase deploy --only firestore:rules --project <your-project-id>`. |
-| No "Cloud sync" card in **Me** | `js/firebase-config.js` still says `null`, or the old version is cached. Check the file, deploy again, and reload with **Ctrl + Shift + R**. |
+| No "Cloud sync" card in **Me** | `firebase-config.js` still says `null`, or the old version is cached. Check the file, deploy again, and reload with **Ctrl + Shift + R**. |
 | `git push` is rejected | Use `git push -u origin main --force` the first time only, as in Part 4. |
