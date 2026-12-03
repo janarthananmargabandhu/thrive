@@ -1,6 +1,6 @@
 // Thrive service worker: lets the app open offline once it has been visited.
 // Bump CACHE when you change any app file so phones pick up the new version.
-const CACHE = "thrive-v8";
+const CACHE = "thrive-v9";
 const FILES = [
   "./",
   "index.html",

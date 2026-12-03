@@ -447,3 +447,4 @@ dialog.sheet::backdrop { background: rgba(8, 15, 25, 0.5); }
 }
 .fx-layer { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
 a.btn.ghost { color: var(--accent-text); }
+.welcome-sync { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 14px; }

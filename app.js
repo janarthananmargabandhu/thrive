@@ -658,6 +658,7 @@ function viewMe() {
   return `<header class="top"><div><div class="eyebrow">Week of ${esc(parseKey(mon).toLocaleDateString(undefined, { day: "numeric", month: "long" }))}</div><h1>${shownName() ? `${esc(shownName())}'s week` : "Your week"}</h1>
       <div class="saveline" id="saveline">${saveLineHtml()}</div></div></header>
   <div class="stack">
+    ${syncBlock()}
     <form class="card" data-form="profile"><h2>You</h2>
       <div class="me-row"><button type="button" class="avatar big ${p.photo || p.avatar ? "has" : ""}" data-act="photo" aria-label="Change profile picture">${avatarInner()}</button>
         <div><b style="font-family:var(--display);font-size:1.15rem">${esc(shownName() || "No nickname yet")}</b><br><button type="button" class="link" data-act="photo">${p.photo || p.avatar ? "Change picture" : "Add a picture"}</button></div></div>
@@ -692,7 +693,6 @@ function viewMe() {
       <hr class="sep">
       ${notifBlock()}
       <p class="small muted" style="margin:0">Browsers can't send reminders once Thrive is fully closed. Keep it open in a tab, or installed and in the background.</p></form>
-    ${syncBlock()}
     ${!isStandalone() && (deferredInstall || isIOS()) ? `<section class="card"><h2>Install Thrive</h2>
       ${deferredInstall ? `<p class="small muted" style="margin:0">Add Thrive to your home screen or desktop. It opens in its own window and works offline.</p><button class="btn primary" data-act="install">Install app</button>`
         : `<p class="small muted" style="margin:0">In Safari, tap Share, then <b>Add to Home Screen</b>. Thrive will open like an app and work offline.</p>`}</section>` : ""}
@@ -881,7 +881,7 @@ function openWelcome() {
       <label>I wake up at<input type="time" id="w-wake" value="${esc(p.rem.wake)}"></label>
       <label>I go to bed at<input type="time" id="w-bed" value="${esc(p.rem.bed)}"></label>
     </div>
-    ${window.THRIVE_FIREBASE ? `<p class="small muted" style="margin:0">Already use Thrive on another device? Tap <b>Skip for now</b>, then sign in under <b>Me → Cloud sync</b>.</p>` : ""}
+    ${window.THRIVE_FIREBASE ? `<div class="welcome-sync"><span class="small muted">Already use Thrive, or want your data backed up?</span><button type="button" class="btn" data-act="sync-in-welcome">Sign in with Google</button></div>` : ""}
     <div class="row between"><button type="button" class="btn ghost" data-act="wskip">Skip for now</button><button class="btn primary big">Get started</button></div>
   </form>`, "#w-name");
 }
@@ -1007,7 +1007,10 @@ document.addEventListener("click", (e) => {
     case "notify": toggleNotifications(); return;
     case "install": if (deferredInstall) { deferredInstall.prompt(); deferredInstall.userChoice.finally(() => { deferredInstall = null; render(); }); } return;
     case "export": exportBackup(); return;
-    case "sync-in": if (window.ThriveSync && window.ThriveSync.signIn) window.ThriveSync.signIn(); return;
+    case "sync-in": if (window.ThriveSync && window.ThriveSync.signIn) window.ThriveSync.signIn(); else toast("Still connecting to the cloud. Try again in a moment."); return;
+    case "sync-in-welcome":
+      if (!(window.ThriveSync && window.ThriveSync.signIn)) { toast("Still connecting to the cloud. Try again in a moment."); return; }
+      S.profile.welcomed = true; persist(); closeSheet(); window.ThriveSync.signIn(); location.hash = "me"; return;
     case "sync-out": if (window.ThriveSync && window.ThriveSync.signOut) window.ThriveSync.signOut().then(() => toast("Signed out. Your data stays on this device.")); return;
     case "sync-now": if (window.ThriveSync && window.ThriveSync.syncNow) window.ThriveSync.syncNow().then(() => toast("Synced")); return;
     default: return;
