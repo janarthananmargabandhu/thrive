@@ -86,7 +86,7 @@ Cloud sync lets you sign in with Google and keep the same data on your phone and
    ```
 
    These values are not secret. It's fine to push them to a public GitHub repository. The security rules in step 7 are what protect your data.
-4. **Turn on Google sign-in:** go to **Build → Authentication → Get started → Sign-in method → Google**, switch it on, pick a support email, and click **Save**.
+4. **Turn on sign-in:** go to **Build → Authentication → Get started → Sign-in method**. Enable **Email/Password** (the first switch only) and **Google** (pick a support email), saving each. Thrive shows a sign-in screen before anything else, and each account keeps its own private data.
 5. **Allow your site to sign in:** go to **Authentication → Settings → Authorized domains → Add domain**, and add `<your-username>.github.io`. `localhost` is already allowed for testing on your computer.
 6. **Create the database:** go to **Build → Firestore Database → Create database**. Pick a location near you (for example `asia-south1` for India), and start in **production mode**.
 7. **Lock it so only you can read your data:** in Firestore, open the **Rules** tab, replace everything with this, and click **Publish**:
@@ -101,8 +101,8 @@ Cloud sync lets you sign in with Google and keep the same data on your phone and
      }
    }
    ```
-8. Bump `CACHE` in `sw.js`, then commit and push (see below). Open the app, go to **Me → Cloud sync → Sign in with Google**.
-9. On your other device, open the same link and sign in with the same Google account. If both devices already have data, Thrive asks which copy to keep.
+8. Bump `CACHE` in `sw.js`, then commit and push (see below). Open the app, go to **the sign-in screen: create an account or continue with Google**.
+9. On your other device, open the same link and sign in with the same account. If both devices already have data, Thrive asks which copy to keep.
 
 How it works:
 
@@ -149,7 +149,7 @@ thrive/
 ├── styles.css         all styles, light and dark themes
 ├── app.js              the whole app: state, views, task parser, habits, journal, reminders, backup
 ├── firebase-config.js  your Firebase config for cloud sync (null = off)
-├── sync.js             optional cloud sync with Firebase
+├── sync.js             sign-in (email + Google) and cloud sync with Firebase
 ├── sw.js                  service worker for offline use
 ├── firebase.json          Firebase Hosting + Firestore settings (see DEPLOY.md)
 ├── firestore.rules        database rules: each person sees only their own data

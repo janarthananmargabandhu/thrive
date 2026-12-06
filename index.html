@@ -5,8 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Thrive</title>
   <meta name="description" content="Thrive: your personal daily tracker for water, sleep, habits, tasks, weight and a daily journal.">
-  <meta name="theme-color" content="#0D9488" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0B1220" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#070B08">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -14,11 +13,12 @@
   <meta name="apple-mobile-web-app-title" content="Thrive">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Poppins:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="bg-anim" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span><canvas id="bg-particles"></canvas></div>
+  <div class="gate" id="gate" hidden></div>
   <div class="banners" id="banners" aria-live="polite"></div>
   <main class="app" id="app"><p class="muted">Loading your day…</p></main>
   <nav class="tabs" aria-label="Sections"><div class="inner" id="tabs"></div></nav>
