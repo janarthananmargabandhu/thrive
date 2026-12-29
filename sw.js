@@ -1,6 +1,6 @@
 // Thrive service worker: lets the app open offline once it has been visited.
 // Bump CACHE when you change any app file so phones pick up the new version.
-const CACHE = "thrive-v15";
+const CACHE = "thrive-v17";
 const FILES = [
   "./",
   "index.html",
@@ -9,7 +9,7 @@ const FILES = [
   "app.js",
   "sync.js",
   "manifest.webmanifest",
-  "icon.svg",
+  "icon-maskable.png",
   "icon-192.png",
   "icon-512.png",
 ];

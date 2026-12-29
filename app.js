@@ -82,13 +82,15 @@ function personalTip() {
 
 /* ---------- state ---------- */
 const DEFAULT_REM = { on: true, waterEvery: 90, wake: "07:00", bed: "22:30", skillAt: "19:00" };
-const DEFAULT_PROFILE = { name: "", nick: "", nickDaily: false, photo: "", avatar: "", skill: "", skillGoal: 20, waterGoalMl: 2500, cupMl: 250, sleepGoal: 8, stepsGoal: 8000, heightCm: 0, targetKg: 0, habits: [], favTips: [], theme: "system", notify: false, welcomed: false, lastBackup: 0, rem: { ...DEFAULT_REM } };
+const DEFAULT_PROFILE = { name: "", nick: "", nickDaily: false, photo: "", avatar: "", skill: "", skillGoal: 20, waterGoalMl: 2500, cupMl: 250, sleepGoal: 8, stepsGoal: 8000, heightCm: 0, targetKg: 0, vision: "", habits: [], favTips: [], focus: [], hideStart: false, theme: "system", notify: false, welcomed: false, lastBackup: 0, rem: { ...DEFAULT_REM } };
 function normProfile(p) {
   const o = { ...DEFAULT_PROFILE, ...(p || {}), rem: { ...DEFAULT_REM, ...((p && p.rem) || {}) } };
   if (p && !p.waterGoalMl && p.waterGoal) o.waterGoalMl = p.waterGoal * 250; // old versions counted glasses
   delete o.waterGoal;
-  if (!Array.isArray(o.habits)) o.habits = [];
-  if (!Array.isArray(o.favTips)) o.favTips = [];
+  // copy the arrays so a new profile never shares them with the defaults (or with another account)
+  o.habits = Array.isArray(o.habits) ? o.habits.slice() : [];
+  o.favTips = Array.isArray(o.favTips) ? o.favTips.slice() : [];
+  o.focus = Array.isArray(o.focus) ? o.focus.slice() : [];
   return o;
 }
 function normDays(days) {
@@ -102,14 +104,20 @@ function normDays(days) {
   return out;
 }
 let S = { profile: normProfile(), tasks: [], days: {} };
-const LS_KEY = "daybook-v1"; // kept from the first version so existing data carries over
+let LS_KEY = "daybook-v1"; // before accounts existed; signed-in data lives under thrive-u-<uid>
+let NS = ""; // per-account suffix for the other saved keys
+let booted = false; let currentUid = ""; // booted = an account (or this device) is loaded and the app is showing
+const UPD_KEY = () => "thrive-updated" + NS;
 const ui = { view: "today", taskFilter: "today", noteOpen: false, range: 7, wRange: 30, label: "", healthDay: today(), jDay: today(), jq: "", tipOffset: 0, showSaved: false, chimed: false, audio: null };
 let timer = { running: false, start: 0, acc: 0 };
-try { const t = JSON.parse(lsGet("daybook-timer") || "null"); if (t && typeof t.acc === "number") timer = t; } catch {}
-const saveTimer = () => lsSet("daybook-timer", JSON.stringify(timer));
+const TIMER_KEY = () => "daybook-timer" + NS;
+function loadTimer() { timer = { running: false, start: 0, acc: 0 }; try { const t = JSON.parse(lsGet(TIMER_KEY()) || "null"); if (t && typeof t.acc === "number") timer = t; } catch {} }
+const saveTimer = () => lsSet(TIMER_KEY(), JSON.stringify(timer));
 
 function day(key = today()) { if (!S.days[key]) S.days[key] = { waterMl: 0, sleep: 0, steps: 0, mood: 0, skillMin: 0, notes: [] }; return S.days[key]; }
 const hasData = () => S.tasks.length > 0 || Object.keys(S.days).length > 0 || !!S.profile.skill || S.profile.habits.length > 0;
+const dayActive = (d) => !!(d && (d.waterMl > 0 || d.sleep || d.steps || d.mood || d.skillMin || d.weight || d.tasksDone || hasJournal(d) || (d.habits && Object.keys(d.habits).length)));
+const hasRealData = () => S.tasks.length > 0 || S.profile.habits.length > 0 || !!S.profile.skill || !!S.profile.nick || Object.values(S.days).some(dayActive);
 
 /* ---------- persistence ---------- */
 const store = { error: "" };
@@ -117,7 +125,7 @@ let syncHook = null; let applyingRemote = false; // cloud sync (sync.js) plugs i
 function saveLocal() {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(S)); if (store.error) { store.error = ""; renderSaveLine(); }
-    if (!applyingRemote) { lsSet("thrive-updated", String(Date.now())); if (syncHook) syncHook(); }
+    if (!applyingRemote) { lsSet(UPD_KEY(), String(Date.now())); if (syncHook) syncHook(); }
   }
   catch { store.error = "Couldn't save. Your browser storage may be full or turned off."; renderSaveLine(); }
 }
@@ -139,8 +147,7 @@ function undo() {
 
 /* ---------- theme ---------- */
 function applyTheme() {
-  const t = S.profile.theme; const root = document.documentElement;
-  if (t === "light" || t === "dark") root.setAttribute("data-theme", t); else root.removeAttribute("data-theme");
+  document.documentElement.removeAttribute("data-theme"); // one theme only: forest green
 }
 
 /* ---------- habits ---------- */
@@ -360,15 +367,35 @@ function viewToday() {
   const best = S.profile.habits.reduce((m, x) => Math.max(m, habitStreak(x)), 0);
   const skillPct = p.skillGoal ? clamp(d.skillMin / p.skillGoal, 0, 1) : 0;
   const j = d.journal || {}; const nm = shownName();
-  return `<section class="hero">
-      <div class="hero-top"><div><div class="hero-date">${esc(fmtLong(t))}</div>
-        <h1 class="greet">${greet},<br>${nm ? `<button class="hero-name" data-act="setname" aria-label="Change nickname, now ${esc(nm)}">${esc(nm)}</button>` : `<button class="name-add" data-act="setname">pick a nickname</button>`}</h1></div>
-        <button class="avatar ${p.photo || p.avatar ? "has" : ""}" data-act="photo" aria-label="Change profile picture">${avatarInner()}</button></div>
-      <div class="score">${scoreRing(sc.pct)}<div class="score-parts">${sc.parts.map(x => `<div class="sp"><span>${x.label}</span><span class="bar"><i style="width:${(x.v * 100).toFixed(0)}%"></i></span><span class="pc num">${pct(x.v)}</span></div>`).join("")}</div></div>
-      <div class="hero-chips">${best ? `<span class="hchip coral">${best}-day habit streak</span>` : ""}${streak ? `<span class="hchip">${streak}-day skill streak</span>` : ""}${b.today.length ? `<span class="hchip">${b.today.length} task${b.today.length === 1 ? "" : "s"} today</span>` : `<span class="hchip">No tasks due</span>`}</div>
+  const week = [6, 5, 4, 3, 2, 1, 0].map(n => addDays(t, -n));
+  const run = Math.max(best, streak);
+  const n = sc.parts.length; let at = 0;
+  const hues = ["var(--c-blue)", "var(--c-lilac)", "var(--c-yellow)", "var(--c-peach)", "var(--c-mint)"];
+  const slices = sc.parts.map((x, i) => { const from = at; at += x.v / n * 100; return `${hues[i % 5]} ${from.toFixed(2)}% ${at.toFixed(2)}%`; });
+  slices.push(`var(--track) ${at.toFixed(2)}% 100%`);
+  const kpi = (cls, href, kind, icon, label, value, note) => `<a class="kpi ${cls}" href="${href}">${ic(kind, icon)}<b>${label}</b><strong class="num">${esc(value)}</strong><span>${esc(note)}</span></a>`;
+  return `<header class="dash-top"><div class="brand"><img src="icon-192.png" alt=""><h1>Today</h1></div><button class="vision-btn" data-act="vision">★ My Vision</button></header>
+  <div class="stack dash">
+    <section class="hello span">
+      <button class="avatar art ${p.photo || p.avatar ? "has" : ""}" data-act="photo" aria-label="Change profile picture">${avatarInner()}</button>
+      <div class="hello-text"><h2 class="greet">${greet}, ${nm ? `<button class="hero-name" data-act="setname" aria-label="Change nickname, now ${esc(nm)}">${esc(nm)}</button>!` : `<button class="name-add" data-act="setname">pick a nickname</button>`}</h2>
+        <p>${esc(fmtLong(t))} · ${b.today.length ? `${b.today.length} task${b.today.length === 1 ? "" : "s"} today` : "No tasks due"}</p>
+        <button class="btn coral" data-act="breathe">▶ Take a breather</button></div>
       <div class="saveline" id="saveline" hidden>${saveLineHtml()}</div>
     </section>
-  <div class="stack" style="margin-top:14px">
+    <div class="span">${visionCard()}</div>
+    <div class="kpis span">
+      ${kpi("k-mint", "#health", "water", "water", "Water", fmtL(d.waterMl || 0), `of ${fmtL(p.waterGoalMl)}`)}
+      ${kpi("k-peach", "#habits", "habit", "habits", "Habits done", hs.length ? `${hDone}/${hs.length}` : "0", hs.length ? "today" : "add one")}
+      ${kpi("k-yellow", "#health", "body", "moon", "Sleep", d.sleep ? `${d.sleep} h` : "–", `goal ${p.sleepGoal} h`)}
+      ${kpi("k-blue", "#habits", "task", "clock", "Current streak", String(run), run === 1 ? "day in a row" : "days in a row")}
+    </div>
+    <section class="card"><div class="section-head"><h2>This week</h2><span class="small muted">daily score</span></div>
+      <div class="weekbars">${week.map((k, i) => { const v = dayScore(k).pct; return `<div class="wb" title="${esc(fmtShort(k))}: ${pct(v)}"><span class="trk"><i style="height:${Math.max(6, v * 100).toFixed(0)}%;background:${hues[i % 5]}"></i></span><small>${k === t ? "Today" : WD[parseKey(k).getDay()]}</small></div>`; }).join("")}</div></section>
+    <section class="card"><div class="section-head"><h2>Today's goals</h2></div>
+      <div class="donut-row"><div class="donut" role="img" aria-label="Today's score ${pct(sc.pct)}" style="background:conic-gradient(${slices.join(",")})"><span><b class="num">${Math.round(sc.pct * 100)}</b>Score</span></div>
+        <ul class="legend">${sc.parts.map((x, i) => `<li><i style="background:${hues[i % 5]}"></i>${x.label}<b class="num">${pct(x.v)}</b></li>`).join("")}</ul></div></section>
+    ${startCard()}${coachCard()}
     <section class="card"><div class="section-head"><div class="title-ic">${ic("water", "water")}<h2>Water</h2></div><button class="link" data-act="go-health">Log & history</button></div>
       ${waterBlock(t, false)}</section>
 
@@ -401,6 +428,130 @@ function viewToday() {
 
     ${tipCard()}
   </div>`;
+}
+
+/* ---------- coach: tells you what to do next, from your own data ---------- */
+const FOCI = [["sleep", "Sleep better"], ["water", "Drink more water"], ["move", "Move more"], ["calm", "Feel calmer"], ["habits", "Build habits"], ["weight", "Manage weight"]];
+const FOCUS_HABIT = { sleep: "No phone in bed", move: "Walk 30 min", calm: "Meditate 10 min", habits: "Take vitamins", weight: "Eat a fruit" };
+const dayGap = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
+function coachItems() {
+  const t = today(), d = S.days[t] || {}, p = S.profile, r = p.rem, now = new Date(), h = now.getHours(), nowM = h * 60 + now.getMinutes();
+  const f = (k) => p.focus.includes(k); const out = [];
+  const add = (id, pri, title, text, acts, focus) => out.push({ id, pri: pri + (focus && f(focus) ? 15 : 0), title, text, acts: acts || "" });
+  const b = taskBuckets(); const wake = minsOf(r.wake), bed = minsOf(r.bed);
+  const link = (href, label) => `<a class="btn" href="${href}" style="text-decoration:none">${label}</a>`;
+  const sy = window.ThriveSync; const u = sy && sy.user;
+  const active = Object.keys(S.days).filter((k) => k < t && dayActive(S.days[k])).sort();
+  const last = active[active.length - 1];
+
+  if (last && dayGap(last, t) >= 3 && !dayActive(d)) add("back", 95, "Welcome back", `It's been ${dayGap(last, t)} days. No pressure. Start small with one glass of water.`, `<button class="btn primary" data-act="water" data-v="${p.cupMl}" data-k="${t}">+${p.cupMl} ml</button>`);
+  if (d.mood && d.mood <= 2) add("lowmood", 90, "Rough day?", "A minute of slow breathing can take the edge off. Writing one line helps too.", `<button class="btn primary" data-act="breathe">Breathe for 1 min</button>${link("#journal", "Write it down")}`);
+  if (b.overdue.length) add("overdue", 80, `${b.overdue.length} overdue task${b.overdue.length === 1 ? "" : "s"}`, "Clear the pile in one tap, then pick the one that matters.", `<button class="btn primary" data-act="movetoday">Move to today</button>${link("#tasks", "Open tasks")}`);
+  if (h >= 5 && h < 14 && !d.sleep) add("sleep", 70, "How did you sleep?", "Log last night's sleep. It shows how rest affects your mood.", [6, 7, 8, 9].map((v) => `<button class="chip" data-act="sleepset" data-v="${v}">${v} h</button>`).join(""), "sleep");
+  const risky = h >= 16 ? habitsFor(t).filter((x) => !habitDone(x, t) && habitStreak(x) >= 2).sort((a, c) => habitStreak(c) - habitStreak(a))[0] : null;
+  if (risky) add("risk-" + risky.id, 75, `Keep your ${habitStreak(risky)}-day streak`, `“${risky.name}” isn't done yet today.`, `<button class="btn primary" data-act="habit" data-id="${esc(risky.id)}">Mark done</button>`, "habits");
+  const span = (bed - wake + 1440) % 1440, el = (nowM - wake + 1440) % 1440;
+  if (span > 240 && el < span && el >= 120) {
+    const expected = p.waterGoalMl * clamp(el / (span - 120), 0, 1), behind = expected - (d.waterMl || 0);
+    if (behind >= 400) add("water", 60, "Water is behind", `You're at ${fmtL(d.waterMl)}. About ${fmtL(expected)} by now keeps you on track.`, `<button class="btn primary" data-act="water" data-v="${p.cupMl}" data-k="${t}">+${p.cupMl} ml</button><button class="btn" data-act="water" data-v="500" data-k="${t}">+500 ml</button>`, "water");
+  }
+  const toBed = (bed - nowM + 1440) % 1440;
+  if (toBed > 0 && toBed <= 60) add("winddown", 65, "Wind down for bed", `Bedtime is in ${toBed} min. Screens away, lights low. A short breathing break helps you drift off.`, `<button class="btn primary" data-act="breathe">Breathe</button>`, "sleep");
+  if (h >= 16 && p.stepsGoal && (d.steps || 0) < p.stepsGoal * 0.5) add("steps", 45, "A short walk?", `${(d.steps || 0).toLocaleString()} of ${p.stepsGoal.toLocaleString()} steps so far. Ten minutes outside adds up.`, "", "move");
+  if (h >= 20 && !hasJournal(d)) add("journal", 50, "Close the day", "One line about today is enough.", link("#journal", "Write"), "calm");
+  if (b.today[0] && !b.overdue.length) add("next", 55, "Next up", b.today[0].title, `<button class="btn primary" data-act="toggle" data-id="${esc(b.today[0].id)}">Done</button>`);
+  if (f("weight") && !weights(7).length) add("weigh", 40, "Weigh in this week", "A weekly check shows the trend. Daily ups and downs are normal.", `<button class="btn" data-act="go-health">Log weight</button>`);
+  const best = p.habits.map((x) => [x, habitStreak(x)]).filter(([, n]) => [3, 7, 14, 21, 30, 50, 100].includes(n)).sort((a, c) => c[1] - a[1])[0];
+  if (best) add("streak-" + best[0].id + best[1], 35, `${best[1]}-day streak`, `“${best[0].name}” is becoming a habit. Keep going.`, "");
+  // insights, learned from the person's own history
+  const sm = { hi: [], lo: [] }; for (let i = 0; i < 45; i++) { const x = S.days[addDays(t, -i)]; if (x && x.sleep && x.mood) (x.sleep >= 7 ? sm.hi : sm.lo).push(x.mood); }
+  if (sm.hi.length >= 3 && sm.lo.length >= 3) { const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length; const hi = avg(sm.hi), lo = avg(sm.lo); if (hi - lo >= 0.5) add("in-sleep", 30, "Sleep lifts your mood", `On days after 7 h or more of sleep your mood averages ${hi.toFixed(1)}, against ${lo.toFixed(1)} otherwise.`, ""); }
+  const w = weights(30); if (w.length >= 2) { const dv = w[w.length - 1].v - w[0].v; if (Math.abs(dv) >= 0.3) add("in-weight", 25, "Weight trend", `${dv < 0 ? "Down" : "Up"} ${Math.abs(dv).toFixed(1)} kg over the last ${dayGap(w[0].k, t)} days.`, ""); }
+  if (goalFlags().score) add("alldone", 20, "Every goal done today", "That's a full day. Rest well.", "");
+  return out;
+}
+function coachCard() {
+  const items = coachItems().filter((x) => !dismissed.has("coach-" + x.id)).sort((a, c) => c.pri - a.pri).slice(0, 3);
+  if (!items.length) return "";
+  return `<section class="card coach"><div class="section-head"><div class="title-ic">${ic("coach", "bulb")}<h2>Your coach</h2></div></div>
+    ${items.map((x) => `<div class="coach-item"><div class="coach-main"><b>${esc(x.title)}</b><p class="small muted">${esc(x.text)}</p>${x.acts ? `<div class="row">${x.acts}</div>` : ""}</div><button class="del" data-act="coachx" data-id="${esc(x.id)}" aria-label="Dismiss: ${esc(x.title)}">×</button></div>`).join("")}</section>`;
+}
+function startCard() {
+  const p = S.profile; if (p.hideStart) return "";
+  const any = (fn) => Object.values(S.days).some(fn);
+  const steps = [
+    ["Pick a nickname", !!p.nick || p.nickDaily, `<button class="link" data-act="setname">Do it</button>`],
+    ["Log some water", any((x) => x.waterMl > 0), `<button class="link" data-act="water" data-v="${p.cupMl}" data-k="${today()}">+${p.cupMl} ml</button>`],
+    ["Add a habit", p.habits.length > 0, `<a class="link" href="#habits">Add</a>`],
+    ["Add a task", S.tasks.length > 0, `<a class="link" href="#tasks">Add</a>`],
+    ["Write in your journal", any((x) => hasJournal(x)), `<a class="link" href="#journal">Write</a>`],
+  ];
+  const n = steps.filter((s) => s[1]).length;
+  if (n === steps.length) return "";
+  return `<section class="card start"><div class="section-head"><h2>Getting started</h2><span class="small muted num">${n} of ${steps.length}</span></div>
+    <div class="progress" aria-hidden="true"><span style="width:${(n / steps.length * 100).toFixed(0)}%"></span></div>
+    <ul class="checklist">${steps.map(([l, ok, a]) => `<li class="${ok ? "ok" : ""}"><span class="tick" aria-hidden="true">${ok ? "✓" : ""}</span><span>${esc(l)}</span>${ok ? "" : a}</li>`).join("")}</ul>
+    <button class="link" data-act="hidestart">Hide this</button></section>`;
+}
+
+/* ---------- breathing ---------- */
+const BREATH = { box: { name: "Box", sub: "In 4, hold 4, out 4, hold 4", steps: [["Breathe in", 4], ["Hold", 4], ["Breathe out", 4], ["Hold", 4]], rounds: 4 },
+  calm: { name: "Calm", sub: "In 4, hold 7, out 8", steps: [["Breathe in", 4], ["Hold", 7], ["Breathe out", 8]], rounds: 3 },
+  easy: { name: "Easy", sub: "In 5, out 5", steps: [["Breathe in", 5], ["Breathe out", 5]], rounds: 6 } };
+let breathTimer = null;
+function stopBreathe() { if (breathTimer) { clearInterval(breathTimer); breathTimer = null; } }
+function openBreathe(kind) {
+  stopBreathe(); const k = BREATH[kind] ? kind : "box";
+  openSheet(`<div class="stack breathe"><div class="row between"><h2 id="sheet-title">Take a breather</h2><button type="button" class="del" data-act="sheet-close" aria-label="Close">×</button></div>
+    <div class="seg" role="group" aria-label="Breathing pattern">${Object.entries(BREATH).map(([id, x]) => `<button type="button" data-act="bpat" data-v="${id}" aria-pressed="${id === k}">${x.name}</button>`).join("")}</div>
+    <p class="small muted" style="margin:0;text-align:center">${esc(BREATH[k].sub)}, ${BREATH[k].rounds} rounds</p>
+    <div class="b-stage"><div class="b-orb" id="b-orb"></div><div class="b-label"><b id="b-text">Ready?</b><span class="num" id="b-count"></span></div></div>
+    <div class="row" style="justify-content:center"><button class="btn primary big" data-act="bstart" data-v="${k}" id="b-go">Start</button></div></div>`, "#b-go");
+}
+function runBreathe(kind) {
+  stopBreathe(); const pat = BREATH[kind]; const orb = $("#b-orb"), txt = $("#b-text"), cnt = $("#b-count"), go = $("#b-go"); if (!orb) return;
+  go.textContent = "Stop"; go.dataset.act = "bstop";
+  const seq = []; for (let i = 0; i < pat.rounds; i++) pat.steps.forEach(([l, s]) => seq.push([l, s, i]));
+  let idx = 0, left = 0; const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const begin = () => {
+    const [l, s] = seq[idx]; left = s; txt.textContent = l; cnt.textContent = left;
+    orb.style.transition = still ? "none" : `transform ${s}s ease-in-out`;
+    if (l === "Breathe in") orb.style.transform = "scale(1.45)"; else if (l === "Breathe out") orb.style.transform = "scale(0.8)";
+  };
+  begin();
+  breathTimer = setInterval(() => {
+    left--; if (left > 0) { cnt.textContent = left; return; }
+    idx++;
+    if (idx >= seq.length) { stopBreathe(); txt.textContent = "Well done"; cnt.textContent = ""; orb.style.transform = "scale(1)"; go.textContent = "Again"; go.dataset.act = "bstart"; const dd = day(); dd.breaths = (dd.breaths || 0) + 1; persist(); buzz([40]); return; }
+    begin();
+  }, 1000);
+}
+
+function bmiBlock(lw, bmi) {
+  const p = S.profile;
+  if (!bmi) return `<form class="bmi-box" data-form="bmi"><b>Calculate your BMI</b><p class="small muted" style="margin:0">Enter your height and current weight. Thrive keeps them so you only do this once.</p>
+    <div class="goalgrid"><label>Height (cm)<input type="number" id="b-h" min="100" max="250" step="1" inputmode="numeric" value="${p.heightCm || ""}" placeholder="e.g. 170" required></label>
+    <label>Weight (kg)<input type="number" id="b-w" min="20" max="300" step="0.1" inputmode="decimal" value="${lw ? lw.v : ""}" placeholder="e.g. 68.5" required></label></div>
+    <button class="btn primary">Calculate BMI</button></form>`;
+  const m = p.heightCm / 100; const lo = 18.5 * m * m, hi = 24.9 * m * m;
+  return `<div class="bmi-box"><div class="bmi-formula" aria-label="BMI formula"><b>BMI = weight (kg) ÷ height (m)²</b>
+    <span class="num">${lw.v} ÷ (${m.toFixed(2)} × ${m.toFixed(2)}) = <b>${bmi.b.toFixed(1)}</b></span></div>
+    <div class="bmi-scale" role="img" aria-label="BMI ${bmi.b.toFixed(1)}, ${bmi.cat}"><i style="left:${(clamp((bmi.b - 15) / 25, 0, 1) * 100).toFixed(1)}%"></i></div>
+    <div class="bmi-legend"><span>Under 18.5</span><span>18.5–24.9</span><span>25–29.9</span><span>30+</span></div>
+    <p class="small muted" style="margin:0">A healthy weight for ${p.heightCm} cm is about ${lo.toFixed(0)}–${hi.toFixed(0)} kg. BMI is a rough guide only. Change your height under Your goals.</p></div>`;
+}
+
+/* ---------- vision ---------- */
+function visionCard() {
+  const v = (S.profile.vision || "").trim();
+  return `<section class="card vision"><div class="section-head"><div class="eyebrow">My vision</div><button class="link" data-act="vision">${v ? "Edit" : "Write it"}</button></div>
+    ${v ? `<p class="vision-text">${esc(v)}</p>` : `<button class="vision-empty" data-act="vision">Where do you want to be? Write your vision so you see it every day.</button>`}</section>`;
+}
+function openVision() {
+  openSheet(`<form data-form="vision" class="stack"><div class="row between"><h2 id="sheet-title">My vision</h2><button type="button" class="del" data-act="sheet-close" aria-label="Close">×</button></div>
+    <p class="small muted" style="margin:0">One or two lines about who you're becoming and what you're working toward. It stays on your home page. Change it any time.</p>
+    <textarea id="v-text" rows="5" maxlength="400" placeholder="e.g. Fit, calm and debt-free. Running a 10K by next summer." aria-label="My vision">${esc(S.profile.vision || "")}</textarea>
+    <div class="row between"><button type="button" class="btn ghost" data-act="sheet-close">Cancel</button><button class="btn primary">Save</button></div></form>`, "#v-text");
 }
 
 function stepper(label, sub, key, value, unit, k) {
@@ -462,8 +613,9 @@ function viewHealth() {
       <div class="body-stats">
         <div class="stat"><b class="num">${lw ? lw.v : "–"}</b><span>Latest kg</span></div>
         <div class="stat"><b class="num">${change == null ? "–" : `${change > 0 ? "+" : ""}${change.toFixed(1)}`}</b><span>${ui.wRange}-day change</span></div>
-        <div class="stat"><b class="num">${bmi ? bmi.b.toFixed(1) : "–"}</b><span>${bmi ? `BMI <span class="bmi-tag ${bmi.cat === "Healthy" ? "ok" : "hi"}">${bmi.cat}</span>` : (p.heightCm ? "BMI" : "Add height for BMI")}</span></div>
+        <div class="stat"><b class="num">${bmi ? bmi.b.toFixed(1) : "–"}</b><span>${bmi ? `BMI <span class="bmi-tag ${bmi.cat === "Healthy" ? "ok" : "hi"}">${bmi.cat}</span>` : "BMI"}</span></div>
       </div>
+      ${bmiBlock(lw, bmi)}
       ${lineChart(wpts, p.targetKg)}
       ${lw && p.targetKg ? `<p class="small muted" style="margin:0">${Math.abs(lw.v - p.targetKg) < 0.05 ? "You're at your target weight." : `${Math.abs(lw.v - p.targetKg).toFixed(1)} kg to ${lw.v > p.targetKg ? "lose" : "gain"} to reach ${p.targetKg} kg.`} BMI is a rough guide only.</p>` : ""}
     </section>
@@ -626,16 +778,23 @@ function notifBlock() {
   return `<div class="switch"><span>Notifications<br><span class="small muted">${on ? "On. You'll get reminders while Thrive is open in the background." : "Get reminders even when you're in another app or tab."}</span></span>
     <button type="button" class="btn ${on ? "" : "primary"}" data-act="notify">${on ? "Turn off" : "Turn on"}</button></div>`;
 }
-function syncBlock() {
-  const s = window.ThriveSync; if (!s) return ""; // only shown once firebase-config.js is filled in
+function accountBlock() {
+  const sy = window.ThriveSync; const u = sy && sy.user;
+  if (!u) return currentUid ? `<section class="card"><h2>Account</h2><p class="small muted" style="margin:0"><span class="dot warn"></span> You're offline. Your changes are saved on this device and will upload the next time you open Thrive with a connection.</p></section>` : "";
   const when = (ts) => ts ? new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "not yet";
-  let body;
-  if (!s.ready) body = `<p class="small muted" style="margin:0">Connecting…</p>`;
-  else if (!s.user) body = `<p class="small muted" style="margin:0">Sign in to back up your data to the cloud and use Thrive on your phone and computer with the same data.</p><button class="btn primary" data-act="sync-in">Sign in with Google</button>`;
-  else body = `<p class="small" style="margin:0"><span class="dot on"></span> Signed in as <b>${esc(s.user.email)}</b><br><span class="muted">Last synced: ${esc(when(s.lastSync))}</span></p>
-    <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn ghost" data-act="sync-out">Sign out</button></div>`;
-  return `<section class="card"><h2>Cloud sync</h2>${body}${s.error ? `<p class="small warn-text" style="margin:0">${esc(s.error)}</p>` : ""}</section>`;
+  const pw = u.provider === "password";
+  const badge = !pw ? `<span class="pill-ok">Signed in with Google</span>` : u.verified ? `<span class="pill-ok">Email verified</span>` : `<span class="pill-warn">Email not verified</span>`;
+  return `<section class="card"><h2>Account</h2>
+    <p class="small" style="margin:0"><b>${esc(u.email)}</b><br>${badge}</p>
+    <p class="small muted" style="margin:0"><span class="dot ${sy.error ? "warn" : "on"}"></span> ${sy.error ? esc(sy.error) : `Synced to your account · last ${esc(when(sy.lastSync))}`}</p>
+    <div class="row"><button class="btn" data-act="sync-now">Sync now</button>${pw ? `<button class="btn" data-act="acct-reset">Change password</button>` : ""}${pw && !u.verified ? `<button class="btn" data-act="acct-verify">Resend verification</button>` : ""}</div>
+    <div class="row"><button class="btn ghost" data-act="sync-out">Sign out</button></div>
+    <details class="help"><summary>Using a shared device?</summary>
+      <p class="small muted">Sign out and remove your data from this device. It stays safe in your account and comes back when you sign in again.</p>
+      <button class="btn danger" data-act="sync-wipe">Sign out and remove data from this device</button></details>
+  </section>`;
 }
+
 function viewMe() {
   const t = today(); const p = S.profile; const r = p.rem;
   const dow = (parseKey(t).getDay() + 6) % 7; const mon = addDays(t, -dow);
@@ -658,15 +817,15 @@ function viewMe() {
   return `<header class="top"><div><div class="eyebrow">Week of ${esc(parseKey(mon).toLocaleDateString(undefined, { day: "numeric", month: "long" }))}</div><h1>${shownName() ? `${esc(shownName())}'s week` : "Your week"}</h1>
       <div class="saveline" id="saveline">${saveLineHtml()}</div></div></header>
   <div class="stack">
-    ${syncBlock()}
+    ${accountBlock()}
     <form class="card" data-form="profile"><h2>You</h2>
       <div class="me-row"><button type="button" class="avatar big ${p.photo || p.avatar ? "has" : ""}" data-act="photo" aria-label="Change profile picture">${avatarInner()}</button>
         <div><b style="font-family:var(--display);font-size:1.15rem">${esc(shownName() || "No nickname yet")}</b><br><button type="button" class="link" data-act="photo">${p.photo || p.avatar ? "Change picture" : "Add a picture"}</button></div></div>
       <label class="field" for="m-nick">Nickname<input type="text" id="m-nick" value="${esc(p.nick)}" maxlength="30" placeholder="e.g. Sunshine" autocomplete="off"></label>
       <div class="chips">${NICKS.slice(0, 8).map(n => `<button type="button" class="chip" data-act="nickpick" data-t="#m-nick" data-v="${esc(n)}" aria-pressed="${p.nick === n}">${esc(n)}</button>`).join("")}</div>
       <label class="switch" for="m-daily"><span>A new cute nickname every day</span><input type="checkbox" id="m-daily" ${p.nickDaily ? "checked" : ""}></label>
+      <div class="field">Your focus<div class="chips">${FOCI.map(([id, l]) => `<button type="button" class="chip" data-act="focus-toggle" data-v="${id}" aria-pressed="${p.focus.includes(id)}">${l}</button>`).join("")}</div><span class="small muted">The coach pays extra attention to these.</span></div>
       <label class="field" for="m-name">Your real name <span class="small muted">(optional)</span><input type="text" id="m-name" value="${esc(p.name)}" maxlength="40" autocomplete="given-name"></label>
-      <div class="field">Appearance<div class="seg" role="group" aria-label="Appearance">${[["system", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" aria-pressed="${p.theme === v}">${l}</button>`).join("")}</div></div>
       <button class="btn primary">Save</button></form>
     <section class="card"><p class="summary">${lines.map(esc).join(" ")}</p></section>
     <section class="card"><div class="section-head"><h2>This week vs last</h2><span class="small muted">${cur.days} of 7 days so far</span></div>
@@ -708,8 +867,8 @@ function viewMe() {
 
 /* ---------- reminders ---------- */
 const minsOf = (hm) => { const [h, m] = String(hm || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
-const DISMISS_KEY = () => "daybook-dismissed-" + today();
-const NOTIFIED_KEY = () => "daybook-notified-" + today();
+const DISMISS_KEY = () => "daybook-dismissed" + NS + "-" + today();
+const NOTIFIED_KEY = () => "daybook-notified" + NS + "-" + today();
 let dismissed = new Set(); let notified = new Set();
 function loadDismissed() {
   try { dismissed = new Set(JSON.parse(lsGet(DISMISS_KEY()) || "[]")); } catch { dismissed = new Set(); }
@@ -751,7 +910,7 @@ async function sendNotification(title, body, tag) {
   try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.showNotification(title, opts); else new Notification(title, opts); } catch {}
 }
 function notifyReminders() {
-  if (!document.hidden) return;
+  if (!booted || !document.hidden) return;
   for (const x of dueReminders()) {
     if (notified.has(x.id)) continue;
     notified.add(x.id); lsSet(NOTIFIED_KEY(), JSON.stringify([...notified]));
@@ -769,6 +928,7 @@ function focusKey() {
   return k;
 }
 function render(enter) {
+  if (!booted) return;
   flushJournal();
   const fk = focusKey();
   const v = { today: viewToday, health: viewHealth, tasks: viewTasks, habits: viewHabits, journal: viewJournal, me: viewMe }[ui.view] || viewToday;
@@ -778,6 +938,7 @@ function render(enter) {
 }
 let renderQueued = false;
 function softRender() {
+  if (!booted) return;
   const busy = () => (isTyping(document.activeElement) && document.activeElement.value) || $("#sheet").open;
   if (busy()) { if (!renderQueued) { renderQueued = true; setTimeout(function retry() { if (busy()) return setTimeout(retry, 800); renderQueued = false; render(); }, 800); } return; }
   render();
@@ -793,7 +954,7 @@ function celebrate() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const c = document.createElement("canvas"); c.className = "confetti"; document.body.appendChild(c);
   const dpr = window.devicePixelRatio || 1; const W = c.width = innerWidth * dpr, H = c.height = innerHeight * dpr; const ctx = c.getContext("2d");
-  const css = getComputedStyle(document.documentElement); const cols = ["--accent", "--coral", "--water", "--sleep", "--steps"].map(v => css.getPropertyValue(v).trim() || "#0D9488");
+  const css = getComputedStyle(document.documentElement); const cols = ["--accent", "--coral", "--water", "--sleep", "--steps"].map(v => css.getPropertyValue(v).trim() || "#3F7A6C");
   const ps = Array.from({ length: 90 }, () => ({ x: W / 2, y: H * 0.3, vx: (Math.random() - 0.5) * 16 * dpr, vy: (-Math.random() * 13 - 4) * dpr, s: (5 + Math.random() * 5) * dpr, c: cols[Math.random() * cols.length | 0], r: Math.random() * 6, vr: Math.random() * 0.3 }));
   let f = 0;
   (function step() {
@@ -876,12 +1037,16 @@ function openWelcome() {
     <label class="field" for="w-name">Pick a cute nickname<input type="text" id="w-name" maxlength="30" placeholder="e.g. Sunshine" autocomplete="off" value="${esc(p.nick)}"></label>
     <div class="chips">${NICKS.slice(0, 6).map(n => `<button type="button" class="chip" data-act="nickpick" data-t="#w-name" data-v="${esc(n)}" aria-pressed="false">${esc(n)}</button>`).join("")}</div>
     <label class="field" for="w-water">Daily water goal<select id="w-water">${[1.5, 2, 2.5, 3, 3.5, 4].map(l => `<option value="${l}" ${l * 1000 === p.waterGoalMl ? "selected" : ""}>${l} litres</option>`).join("")}</select></label>
+    <div class="field">What do you want help with?<div class="chips" id="w-focus">${FOCI.map(([id, l]) => `<button type="button" class="chip" data-act="wpick" data-v="${id}" aria-pressed="${p.focus.includes(id)}">${l}</button>`).join("")}</div></div>
     <div class="field">Pick habits to start with<div class="chips" id="w-habits">${HABIT_IDEAS.slice(0, 6).map((n, i) => `<button type="button" class="chip" data-act="wpick" data-v="${esc(n)}" aria-pressed="${i < 2}">${esc(n)}</button>`).join("")}</div></div>
+    <div class="goalgrid">
+      <label>Height (cm)<input type="number" id="w-height" min="100" max="250" inputmode="numeric" placeholder="for BMI" value="${p.heightCm || ""}"></label>
+      <label>Weight (kg)<input type="number" id="w-weight" min="20" max="300" step="0.1" inputmode="decimal" placeholder="for BMI"></label>
+    </div>
     <div class="goalgrid">
       <label>I wake up at<input type="time" id="w-wake" value="${esc(p.rem.wake)}"></label>
       <label>I go to bed at<input type="time" id="w-bed" value="${esc(p.rem.bed)}"></label>
     </div>
-    ${window.THRIVE_FIREBASE ? `<div class="welcome-sync"><span class="small muted">Already use Thrive, or want your data backed up?</span><button type="button" class="btn" data-act="sync-in-welcome">Sign in with Google</button></div>` : ""}
     <div class="row between"><button type="button" class="btn ghost" data-act="wskip">Skip for now</button><button class="btn primary big">Get started</button></div>
   </form>`, "#w-name");
 }
@@ -895,9 +1060,9 @@ function addTask(text, due, p, fallbackDue) {
   const cutoff = Date.now() - 30 * 86400000; S.tasks = S.tasks.filter(t => !t.done || (t.doneAt || 0) > cutoff);
   persist(); return x;
 }
-function addHabit(name) {
+function addHabit(name, quiet) {
   name = (name || "").trim().slice(0, 50); if (!name) return null;
-  if (S.profile.habits.some(h => h.name.toLowerCase() === name.toLowerCase())) { toast("You already have that habit."); return null; }
+  if (S.profile.habits.some(h => h.name.toLowerCase() === name.toLowerCase())) { if (!quiet) toast("You already have that habit."); return null; }
   const h = { id: uid(), name, days: [], color: S.profile.habits.length % HCOLORS.length, created: today() };
   S.profile.habits.push(h); persist(); return h;
 }
@@ -971,6 +1136,14 @@ document.addEventListener("click", (e) => {
     case "hdaytoggle": { b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); return; }
     case "hcolor": { b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); b.closest("form").style.setProperty("--hc", `var(${HCOLORS[Number(b.dataset.v)]})`); return; }
     case "habit-del": { const h = S.profile.habits.find(x => x.id === b.dataset.id); S.profile.habits = S.profile.habits.filter(x => x.id !== b.dataset.id); persist(); closeSheet(); toast(`Deleted “${h ? h.name : "habit"}”`, { undo: true }); break; }
+    case "vision": openVision(); return;
+    case "coachx": dismiss("coach-" + b.dataset.id); break;
+    case "hidestart": S.profile.hideStart = true; persist(); break;
+    case "breathe": openBreathe("box"); return;
+    case "bpat": openBreathe(b.dataset.v); return;
+    case "bstart": runBreathe(b.dataset.v); return;
+    case "bstop": stopBreathe(); openBreathe(($("#sheet [data-act=bpat][aria-pressed=true]") || {}).dataset?.v || "box"); return;
+    case "focus-toggle": { const f2 = S.profile.focus; S.profile.focus = f2.includes(b.dataset.v) ? f2.filter(x => x !== b.dataset.v) : [...f2, b.dataset.v]; persist(); b.setAttribute("aria-pressed", String(S.profile.focus.includes(b.dataset.v))); return; }
     case "wpick": b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); return;
     case "toggle": {
       const x = S.tasks.find(x => x.id === b.dataset.id); if (!x) break;
@@ -1007,12 +1180,26 @@ document.addEventListener("click", (e) => {
     case "notify": toggleNotifications(); return;
     case "install": if (deferredInstall) { deferredInstall.prompt(); deferredInstall.userChoice.finally(() => { deferredInstall = null; render(); }); } return;
     case "export": exportBackup(); return;
-    case "sync-in": if (window.ThriveSync && window.ThriveSync.signIn) window.ThriveSync.signIn(); else toast("Still connecting to the cloud. Try again in a moment."); return;
-    case "sync-in-welcome":
-      if (!(window.ThriveSync && window.ThriveSync.signIn)) { toast("Still connecting to the cloud. Try again in a moment."); return; }
-      S.profile.welcomed = true; persist(); closeSheet(); window.ThriveSync.signIn(); location.hash = "me"; return;
-    case "sync-out": if (window.ThriveSync && window.ThriveSync.signOut) window.ThriveSync.signOut().then(() => toast("Signed out. Your data stays on this device.")); return;
-    case "sync-now": if (window.ThriveSync && window.ThriveSync.syncNow) window.ThriveSync.syncNow().then(() => toast("Synced")); return;
+    case "sync-now": {
+      const sy = window.ThriveSync; if (!sy || !sy.syncNow) return;
+      sy.syncNow().then((ok) => { toast(ok ? "Synced" : "Couldn't sync. Check your connection."); softRender(); }); return; }
+    case "acct-reset": {
+      const sy = window.ThriveSync; if (!sy || !sy.user) return;
+      sy.resetPassword(sy.user.email).then(() => toast("Password reset link sent to your email")).catch((e) => toast(authMsg(e))); return; }
+    case "acct-verify": {
+      const sy = window.ThriveSync; if (!sy || !sy.user) return;
+      sy.resendVerification().then(() => toast("Verification email sent. Check your inbox and spam folder.")).catch((e) => toast(authMsg(e))); return; }
+    case "sync-out": {
+      const sy = window.ThriveSync; if (!sy) return;
+      Promise.resolve(sy.syncNow && sy.syncNow()).catch(() => {}).then(() => sy.signOut()); return; }
+    case "sync-wipe": {
+      const sy = window.ThriveSync; if (!sy || !sy.user) return;
+      if (!confirm("Sign out and remove your Thrive data from this device?\n\nIt stays safe in your account and returns when you sign in again.")) return;
+      const uid = sy.user.uid;
+      sy.syncNow().then((ok) => {
+        if (!ok) { toast("Can't remove data until it is saved to your account. Connect to the internet and try again."); return; }
+        return sy.signOut().then(() => setTimeout(() => wipeLocal(uid), 300));
+      }); return; }
     default: return;
   }
   render();
@@ -1059,13 +1246,24 @@ document.addEventListener("submit", (e) => {
     if (x.repeat && !x.due) x.due = t; if (x.time && !x.due) x.due = t;
     persist(); closeSheet(); bannerSig = "x"; toast("Task updated", { undo: true });
   }
+  if (kind === "vision") { S.profile.vision = $("#v-text").value.trim().slice(0, 400); persist(); closeSheet(); toast(S.profile.vision ? "Vision saved" : "Vision cleared"); }
+  if (kind === "bmi") {
+    const h = Math.round(Number($("#b-h").value)), w = Math.round(Number($("#b-w").value) * 10) / 10;
+    if (!h || h < 100 || h > 250) { toast("Enter your height in cm, for example 170."); return; }
+    if (!w || w < 20 || w > 300) { toast("Enter your weight in kg, for example 68.5."); return; }
+    S.profile.heightCm = h; day(t).weight = w; persist(); toast("BMI calculated");
+  }
   if (kind === "name") { S.profile.nick = $("#n-nick").value.trim().slice(0, 30); S.profile.nickDaily = $("#n-daily").checked; persist(); closeSheet(); toast(shownName() ? `Hi, ${shownName()}!` : "Nickname removed"); }
   if (kind === "welcome") {
     const p = S.profile; const hm = (v, dflt) => (/^\d{2}:\d{2}$/.test(v) ? v : dflt);
     p.nick = $("#w-name").value.trim().slice(0, 30);
     p.waterGoalMl = Math.round((Number($("#w-water").value) || 2.5) * 1000);
     p.rem.wake = hm($("#w-wake").value, DEFAULT_REM.wake); p.rem.bed = hm($("#w-bed").value, DEFAULT_REM.bed);
-    [...f.querySelectorAll('[data-act="wpick"][aria-pressed="true"]')].forEach(x => addHabit(x.dataset.v));
+    const wh = Math.round(Number($("#w-height").value)), ww = Math.round(Number($("#w-weight").value) * 10) / 10;
+    if (wh >= 100 && wh <= 250) p.heightCm = wh; if (ww >= 20 && ww <= 300) day(t).weight = ww;
+    p.focus = [...f.querySelectorAll('#w-focus [aria-pressed="true"]')].map(x => x.dataset.v);
+    [...f.querySelectorAll('#w-habits [aria-pressed="true"]')].forEach(x => addHabit(x.dataset.v));
+    p.focus.forEach(k => { if (FOCUS_HABIT[k] && p.habits.length < 4) addHabit(FOCUS_HABIT[k], true); });
     p.welcomed = true; persist(); closeSheet(); toast(shownName() ? `Welcome, ${shownName()}!` : "You're all set");
   }
   if (kind === "water-custom") { const v = Math.round(Number($("#w-ml").value) || 0); if (v < 10 || v > 3000) { toast("Enter an amount between 10 and 3000 ml."); return; } snap(); addWater(ui.healthDay, v); toast(`+${v} ml`, { undo: true }); }
@@ -1145,7 +1343,7 @@ window.addEventListener("pagehide", saveJournalNow);
 
 /* keyboard shortcuts */
 document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || isTyping(document.activeElement) || sheet().open) return;
+  if (!booted || e.ctrlKey || e.metaKey || e.altKey || isTyping(document.activeElement) || sheet().open) return;
   const k = e.key.toLowerCase();
   if (/^[1-6]$/.test(k)) { location.hash = VIEWS[Number(k) - 1][0]; e.preventDefault(); return; }
   if (k === "n") { e.preventDefault(); if (ui.view !== "tasks") location.hash = "tasks"; setTimeout(() => { const el = $("#task-title"); if (el) el.focus(); }, 40); return; }
@@ -1155,6 +1353,7 @@ document.addEventListener("keydown", (e) => {
 /* timer, chime, reminders, day rollover */
 let lastDay = today(); let tick = 0;
 setInterval(() => {
+  if (!booted) return;
   if (today() !== lastDay) { lastDay = today(); ui.healthDay = today(); ui.jDay = today(); loadDismissed(); softRender(); return; }
   if (++tick % 20 === 0) { renderBanners(); notifyReminders(); }
   if (!timer.running) return;
@@ -1170,6 +1369,7 @@ setInterval(() => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) { saveJournalNow(); notifyReminders(); } else { bannerSig = "x"; renderBanners(); } });
 
 function route() {
+  if (!booted) return;
   let h = location.hash.slice(1); if (ALIASES[h]) h = ALIASES[h];
   const next = VIEWS.some(v => v[0] === h) ? h : "today";
   if (next !== "health") ui.healthDay = today();
@@ -1230,7 +1430,7 @@ const bg = (() => {
   };
   function loadColors() {
     const cs = getComputedStyle(document.documentElement); const pick = (v, d) => cs.getPropertyValue(v).trim() || d;
-    const cols = { a: pick("--accent", "#0D9488"), c: pick("--coral", "#F97360"), w: pick("--water", "#0EA5E9"), b: pick("--blob1", "#14B8A6") };
+    const cols = { a: pick("--accent", "#3F7A6C"), c: pick("--coral", "#E0B78A"), w: pick("--water", "#0EA5E9"), b: pick("--blob1", "#3F7A6C") };
     const key = Object.values(cols).join(); if (key === colKey) return; colKey = key;
     sprites = {}; for (const k in cols) sprites[k] = sprite(cols[k]);
   }
@@ -1284,30 +1484,164 @@ const bg = (() => {
   };
 })();
 
-/* bridge for sync.js (Firebase cloud sync). Unused when Firebase isn't set up. */
+/* ---------- accounts: sign-in gate ----------
+   When Firebase is set up, nobody sees the app until they sign in. Each account's data
+   is kept under its own key on the device, so two people sharing a phone never mix data. */
+const AUTH_ERR = {
+  "auth/invalid-credential": "That email and password don't match. Try again, or tap “Forgot your password?”.",
+  "auth/wrong-password": "That email and password don't match. Try again, or tap “Forgot your password?”.",
+  "auth/user-not-found": "That email and password don't match. Try again, or tap “Forgot your password?”.",
+  "auth/invalid-email": "That email address doesn't look right.",
+  "auth/email-already-in-use": "An account with this email already exists. Try signing in instead.",
+  "auth/weak-password": "Choose a stronger password (at least 8 characters).",
+  "auth/too-many-requests": "Too many attempts. Wait a few minutes, or reset your password.",
+  "auth/network-request-failed": "No internet connection. Check your connection and try again.",
+  "auth/operation-not-allowed": "This sign-in method isn't turned on yet. In Firebase, go to Authentication → Sign-in method and enable it.",
+  "auth/unauthorized-domain": "This website isn't allowed to sign in yet. In Firebase, add it under Authentication → Settings → Authorized domains.",
+  "auth/popup-blocked": "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.",
+  "auth/user-disabled": "This account has been disabled.",
+  "auth/requires-recent-login": "For safety, sign out and sign in again, then retry.",
+};
+const authMsg = (e) => AUTH_ERR[e && e.code] || `Something went wrong (${(e && (e.code || e.message)) || "unknown error"}). Please try again.`;
+const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+const gate = { mode: "signin", loading: true, fatal: "", msg: "", kind: "", busy: false, email: "", name: "" };
+let authResolved = false;
+function showGate() { document.body.classList.add("locked"); $("#gate").hidden = false; renderGate(); }
+function hideGate() { document.body.classList.remove("locked"); $("#gate").hidden = true; }
+function gateMsg(text, kind) {
+  gate.msg = text || ""; gate.kind = kind || "";
+  const el = document.getElementById("gate-msg"); if (el) { el.textContent = gate.msg; el.className = "gate-msg " + gate.kind; }
+}
+function gateBusy(on) {
+  gate.busy = on;
+  document.querySelectorAll("#gate .btn").forEach((b) => { b.disabled = on; });
+  const go = document.getElementById("gate-go"); if (go) go.textContent = on ? "One moment…" : (gate.mode === "signup" ? "Create my account" : "Sign in");
+}
+function renderGate() {
+  const g = $("#gate"); const up = gate.mode === "signup";
+  const brand = `<div class="gate-brand"><img class="gate-logo" src="icon-192.png" alt=""><h1>Thrive</h1><p>Your personal daily coach for health, habits and focus.</p></div>`;
+  if (gate.loading) { g.innerHTML = `<div class="gate-card">${brand}<div class="gate-spin" role="status" aria-live="polite"><span class="spinner"></span>Getting things ready…</div></div>`; return; }
+  if (gate.fatal) { g.innerHTML = `<div class="gate-card">${brand}<p class="gate-msg err" role="alert">${esc(gate.fatal)}</p><button class="btn primary big" data-gact="retry">Try again</button></div>`; return; }
+  g.innerHTML = `<div class="gate-card">${brand}
+    <div class="seg" role="group" aria-label="Sign in or create an account"><button type="button" data-gact="tab" data-v="signin" aria-pressed="${!up}">Sign in</button><button type="button" data-gact="tab" data-v="signup" aria-pressed="${up}">Create account</button></div>
+    <form class="gate-form" data-gate="auth" novalidate>
+      ${up ? `<label class="field" for="g-name">Your name<input id="g-name" type="text" autocomplete="name" maxlength="40" placeholder="e.g. Arun" value="${esc(gate.name)}"></label>` : ""}
+      <label class="field" for="g-email">Email<input id="g-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" value="${esc(gate.email)}"></label>
+      <label class="field" for="g-pass">Password<span class="pw"><input id="g-pass" type="password" autocomplete="${up ? "new-password" : "current-password"}" placeholder="${up ? "At least 8 characters" : "Your password"}"><button type="button" class="link" data-gact="showpw" aria-label="Show password">Show</button></span></label>
+      <div class="gate-msg ${esc(gate.kind)}" id="gate-msg" role="alert" aria-live="polite">${esc(gate.msg)}</div>
+      <button class="btn primary big" id="gate-go">${up ? "Create my account" : "Sign in"}</button>
+    </form>
+    ${up ? "" : `<button type="button" class="link" data-gact="forgot">Forgot your password?</button>`}
+    <div class="gate-or"><span>or</span></div>
+    <button type="button" class="btn big google" data-gact="google">${GOOGLE_G}<span>Continue with Google</span></button>
+    <p class="small muted gate-foot">Your data is private to your account and syncs across your devices.</p></div>`;
+}
+function readGate() { gate.email = (document.getElementById("g-email") || {}).value || gate.email; gate.name = (document.getElementById("g-name") || {}).value || ""; }
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-gact]"); if (!b) return;
+  const sy = window.ThriveSync; const act = b.dataset.gact;
+  if (act === "retry") { location.reload(); return; }
+  if (act === "tab") { readGate(); gate.mode = b.dataset.v; gate.msg = ""; gate.kind = ""; renderGate(); return; }
+  if (act === "showpw") { const i = document.getElementById("g-pass"); const show = i.type === "password"; i.type = show ? "text" : "password"; b.textContent = show ? "Hide" : "Show"; b.setAttribute("aria-label", show ? "Hide password" : "Show password"); return; }
+  if (gate.busy) return;
+  if (!sy) { gateMsg("Still connecting. Try again in a moment.", "err"); return; }
+  if (act === "google") {
+    gateMsg("", ""); gateBusy(true);
+    try { await sy.signInGoogle(); } catch (err) { gateMsg(authMsg(err), "err"); }
+    setTimeout(() => { if (!booted) gateBusy(false); }, 1500); return;
+  }
+  if (act === "forgot") {
+    readGate(); const email = gate.email.trim();
+    if (!email) { gateMsg("Type your email above first, then tap “Forgot your password?”.", "err"); const i = document.getElementById("g-email"); if (i) i.focus(); return; }
+    gateBusy(true);
+    try { await sy.resetPassword(email); gateMsg(`If an account exists for ${email}, a reset link is on its way. Check your inbox and spam folder.`, "ok"); }
+    catch (err) { gateMsg(err && err.code === "auth/invalid-email" ? authMsg(err) : `If an account exists for ${email}, a reset link is on its way. Check your inbox and spam folder.`, err && err.code === "auth/invalid-email" ? "err" : "ok"); }
+    gateBusy(false);
+  }
+});
+document.addEventListener("submit", async (e) => {
+  const f = e.target.closest("[data-gate]"); if (!f) return; e.preventDefault();
+  if (gate.busy) return; const sy = window.ThriveSync; if (!sy) { gateMsg("Still connecting. Try again in a moment.", "err"); return; }
+  const up = gate.mode === "signup"; readGate();
+  const email = gate.email.trim(); const pass = document.getElementById("g-pass").value; const name = gate.name.trim();
+  if (!email) { gateMsg("Type your email address.", "err"); document.getElementById("g-email").focus(); return; }
+  if (!pass) { gateMsg(up ? "Choose a password." : "Type your password.", "err"); document.getElementById("g-pass").focus(); return; }
+  if (up && pass.length < 8) { gateMsg("Use at least 8 characters for your password.", "err"); document.getElementById("g-pass").focus(); return; }
+  gateMsg("", ""); gateBusy(true);
+  try { if (up) await sy.signUpEmail(name, email, pass); else await sy.signInEmail(email, pass); }
+  catch (err) { gateMsg(authMsg(err), "err"); gateBusy(false); return; }
+  setTimeout(() => { if (!booted) gateBusy(false); }, 4000);
+});
+
+/* ---------- boot: load one account's data and show the app ---------- */
+function boot(user) {
+  const uid = user && user.uid ? user.uid : "";
+  currentUid = uid; NS = uid ? "-" + uid : ""; LS_KEY = uid ? "thrive-u-" + uid : "daybook-v1";
+  if (uid && lsGet(LS_KEY) == null) { // first time here: adopt data saved before accounts existed
+    const old = lsGet("daybook-v1");
+    if (old) { lsSet(LS_KEY, old); lsSet(UPD_KEY(), String(Date.now())); try { localStorage.removeItem("daybook-v1"); } catch {} }
+  }
+  S = { profile: normProfile(), tasks: [], days: {} }; undoSnap = null; ui.view = "today"; ui.noteOpen = false; ui.tipOffset = 0;
+  loadLocal(); loadTimer(); applyTheme(); loadDismissed();
+  const firstRun = !S.profile.welcomed && !hasData();
+  let seeded = false;
+  if (user && user.name && !S.profile.name && !S.profile.nick) { S.profile.name = String(user.name).trim().split(/\s+/)[0].slice(0, 40); seeded = true; }
+  hideGate(); booted = true; route.done = false; bg.refresh();
+  route();
+  if (firstRun) openWelcome();
+  else if (!S.profile.welcomed) { S.profile.welcomed = true; persist(); }
+  else if (seeded) persist();
+  if (uid) lsSet("thrive-last-uid", uid);
+}
+function unboot() {
+  saveJournalNow(); stopBreathe(); booted = false; closeSheet();
+  $("#banners").innerHTML = ""; bannerSig = "";
+  S = { profile: normProfile(), tasks: [], days: {} }; undoSnap = null; timer = { running: false, start: 0, acc: 0 };
+  currentUid = ""; NS = ""; LS_KEY = "daybook-v1"; applyTheme(); document.title = "Thrive";
+  gate.loading = false; gate.fatal = ""; gate.mode = "signin"; gate.msg = ""; gate.kind = ""; gate.busy = false;
+  showGate(); window.scrollTo(0, 0);
+}
+function wipeLocal(uid) {
+  if (!uid) return;
+  try { Object.keys(localStorage).filter((k) => k.includes(uid)).forEach((k) => localStorage.removeItem(k)); localStorage.removeItem("thrive-last-uid"); } catch {}
+}
+
+/* bridge for sync.js (Firebase sign-in and cloud sync). Unused when Firebase isn't set up. */
 window.ThriveApp = {
-  snapshot: () => ({ data: JSON.stringify(S), updatedAt: Number(lsGet("thrive-updated") || 0) }),
-  hasData: () => hasData(),
+  snapshot: () => ({ data: JSON.stringify(S), updatedAt: Number(lsGet(UPD_KEY()) || 0) }),
+  hasData: () => hasRealData(),
   apply(json, updatedAt) {
     let raw; try { raw = JSON.parse(json); } catch { return; }
     if (!raw || typeof raw !== "object") return;
     S = { profile: normProfile(raw.profile), tasks: Array.isArray(raw.tasks) ? raw.tasks : [], days: normDays(raw.days) };
-    applyingRemote = true; saveLocal(); applyingRemote = false; lsSet("thrive-updated", String(updatedAt || Date.now()));
+    applyingRemote = true; saveLocal(); applyingRemote = false; lsSet(UPD_KEY(), String(updatedAt || Date.now()));
     const sh = $("#sheet"); if (sh.open && sh.querySelector('[data-form="welcome"]')) sh.close();
     applyTheme(); bg.refresh(); softRender();
   },
   onLocalSave(fn) { syncHook = fn; },
-  refresh() { if (ui.view === "me") softRender(); },
+  refresh() { if (booted && (ui.view === "me" || ui.view === "today")) softRender(); },
   toast: (m) => toast(m),
+  signedIn(user) {
+    authResolved = true;
+    if (booted && currentUid === user.uid) { softRender(); return; } // same person, just refreshed their details
+    boot(user);
+  },
+  signedOut() { authResolved = true; gate.loading = false; gate.fatal = ""; if (booted) unboot(); else showGate(); },
+  authFailed(msg) {
+    authResolved = true;
+    const last = lsGet("thrive-last-uid");
+    if (last && !booted) { boot({ uid: last }); toast("You're offline. Showing the data saved on this device."); return; }
+    gate.loading = false; gate.fatal = msg; showGate();
+  },
 };
 
 /* start */
 setTimeOfDay(); setInterval(setTimeOfDay, 60000);
-loadLocal();
-applyTheme();
-loadDismissed();
-const firstRun = !S.profile.welcomed && !hasData();
-route();
-if (firstRun) openWelcome();
-else if (!S.profile.welcomed) { S.profile.welcomed = true; persist(); }
+$("#sheet").addEventListener("close", stopBreathe);
+if (window.THRIVE_FIREBASE && window.THRIVE_FIREBASE.apiKey) {
+  showGate(); // stays on "Getting things ready…" until Firebase says whether someone is signed in
+  setTimeout(() => { if (!authResolved && !booted) window.ThriveApp.authFailed("Sign-in is taking too long. Check your internet connection."); }, 12000);
+} else boot(null); // no Firebase: works as a private app on this device only
+
 })();
